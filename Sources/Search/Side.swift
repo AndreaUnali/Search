@@ -3078,9 +3078,10 @@ private struct SideRow: View, Equatable {
             // over the page: the views the column of icons draws, in the
             // row's place (Icons only).
             IconTileRow(browser: browser, prefs: prefs, tab: tab,
-                        titled: titled && interactive, interactive: interactive, close: close) {
+                        titled: titled && interactive, interactive: interactive,
+                        showsRowClose: tab.pin == nil, close: close) {
                 IconTile(browser: browser, prefs: prefs, tab: tab, nav: nav, live: live,
-                         pill: pill, close: close, interactive: interactive)
+                         pill: pill, close: close, interactive: interactive, showsTileClose: !titled)
             }
         } else {
             line

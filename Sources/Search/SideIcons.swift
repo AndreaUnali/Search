@@ -114,6 +114,7 @@ struct IconTileRow<Content: View>: View {
     /// With the titles shown, the pointer's row dims and lights its name.
     var titled = false
     var interactive = true
+    var showsRowClose = false
     var close: () -> Void = {}
     @ViewBuilder var content: Content
 
@@ -134,7 +135,6 @@ struct IconTileRow<Content: View>: View {
                     .padding(.trailing, 10)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
-                    .onHover { hovering = $0 }
                     .onTapGesture {
                         guard interactive else { return }
                         browser.clearTabSelection()
@@ -142,9 +142,32 @@ struct IconTileRow<Content: View>: View {
                     }
                     .contextMenu { if interactive { TabMenu(browser: browser, tab: tab, close: close) } }
                     .transition(.opacity)
+                if showsRowClose {
+                    // Reserve the space so the title doesn't jump when the
+                    // pointer crosses from its icon to the close button.
+                    Color.clear.frame(width: 29, height: Metrics.iconTile)
+                        .overlay {
+                            if hovering {
+                                Button(action: close) {
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 8, weight: .semibold))
+                                        .foregroundStyle(Palette.muted)
+                                        .frame(width: 15, height: 15)
+                                        .background(Palette.ink.opacity(0.07), in: Circle())
+                                        .frame(width: 29, height: Metrics.iconTile)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Close tab")
+                                .help("Close Tab")
+                            }
+                        }
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
     }
 }
 
@@ -205,6 +228,7 @@ struct IconTile: View {
     let pill: Namespace.ID
     let close: () -> Void
     var interactive = true
+    var showsTileClose = true
     /// Half of a pair: the pair's tile draws the ground and the edge.
     var half = false
 
@@ -220,7 +244,7 @@ struct IconTile: View {
 
     private var tip: String { IconTiles.tip(tab, address: AtRest.said(tab.restAddress, always: true)) }
     private var speaker: Bool { CornerSpeaker.shows(for: tab) }
-    private var closable: Bool { interactive && live && tab.pin == nil }
+    private var closable: Bool { showsTileClose && interactive && live && tab.pin == nil }
     private var crossShows: Bool { closable && dwelled && (hovering || overCross) }
     /// Close button in the middle of the icon (#1972): the tab you're on
     /// trades its mark for a big × the moment the pointer is over it, and a

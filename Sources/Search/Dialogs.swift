@@ -122,6 +122,7 @@ extension Browser {
     /// (see peekInFront) waits the same way, until it is in front again.
     @discardableResult
     func ask(from webView: WKWebView, travels: Bool = false, show: @escaping () -> Void, drop: @escaping () -> Void) -> HeldQuestion? {
+        showAfterLoad(webView)
         let known = tabs + parkedTabs + [peekTab].compactMap { $0 }
         // Questions from tabs that have gone some other way than close(_:).
         for id in heldDialogs.keys where !known.contains(where: { $0.id == id }) {

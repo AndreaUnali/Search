@@ -30,21 +30,28 @@ LINKS = (f'<a id="dl" download="a.txt" href="/file.txt" {STYLE}>download attr</a
          f'a.href=URL.createObjectURL(new Blob([\'hi\']));a.download=\'b.txt\';document.body.append(a);a.click()">blob</button>'
          f'<button id="redir" {STYLE} onclick="location.href=\'/redirect\'">redirect to attachment</button>'
          f'<button id="open" {STYLE} onclick="window.open(\'/attachment\')">window.open attachment</button>'
+         f'<a id="open-redir" target="_blank" href="/slow-redirect" {STYLE}>new tab redirect to attachment</a>'
+         f'<a id="regular" target="_blank" href="/regular-page" {STYLE}>regular page in new tab</a>'
          f'<a id="slow" target="_blank" href="/slow-app" {STYLE}>slow app in new tab</a>')
 
 
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlparse(self.path).path
-        if path == "/redirect":
-            self.send_response(302); self.send_header("Location", "/attachment"); self.send_header("Content-Length", "0"); self.end_headers()
+        if path in ("/redirect", "/slow-redirect"):
+            if path == "/slow-redirect":
+                time.sleep(2)
+            attachment = "/deferred-attachment" if path == "/slow-redirect" else "/attachment"
+            self.send_response(302); self.send_header("Location", attachment); self.send_header("Content-Length", "0"); self.end_headers()
             return
-        if path in ("/attachment", "/file.txt"):
+        if path in ("/attachment", "/deferred-attachment", "/file.txt"):
             data = b"file contents"
             self.send_response(200)
             self.send_header("Content-Type", "application/octet-stream")
             if path == "/attachment":
                 self.send_header("Content-Disposition", 'attachment; filename="c.bin"')
+            elif path == "/deferred-attachment":
+                self.send_header("Content-Disposition", 'attachment; filename="deferred.bin"')
             self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
             return
         if path == "/slow-app":
@@ -99,6 +106,18 @@ def main():
         t.ok("window.open to an attachment: the tab opened for it closes, the page's stays",
              by_path("/app") == s and len(paths()) == before, paths())
 
+        tap(s, "open-redir", wait=0.3)
+        waiting = state()
+        t.ok("the source stays in front while the attachment link resolves",
+             waiting["activeID"] == s and len(waiting["tabs"]) == before + 1, waiting)
+        downloaded = Path(sv.SUPPORT) / "Downloads" / "deferred.bin"
+        until = time.monotonic() + 8
+        while not downloaded.is_file() and time.monotonic() < until:
+            time.sleep(0.1)
+        t.ok("the delayed attachment is saved", downloaded.is_file() and downloaded.read_bytes() == b"file contents")
+        t.ok("the attachment's tab closes without replacing the source page",
+             state()["activeID"] == s and len(paths()) == before, paths())
+
         # A page a link opened, still loading while you are in another space.
         tap(s, "slow", wait=0.6)
         sv.cmd({"do": "space", "action": "go", "index": 2}); time.sleep(4.5)
@@ -109,6 +128,10 @@ def main():
             count = len(paths())
             tap(opened, "dl", wait=2)
             t.ok("a download from it leaves its tab open", by_path("/slow-app") == opened and len(paths()) == count, paths())
+        tap(s, "regular")
+        page = by_path("/regular-page")
+        t.ok("an ordinary page opened by a link still comes to the front",
+             page is not None and state()["activeID"] == page, paths())
     finally:
         sv.finish()
         t.done()

@@ -1117,6 +1117,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// hand you back to it when they are done.
     var opener: Tab.ID?
 
+    /// A link's tab stays behind its opener until it has a page to show.
+    var foregroundAfterLoad = false
+
     /// A window a page opened at a size of its own, or without a toolbar:
     /// a pop-up, not a link. It is named by its site, never by its title — a
     /// page that opens one can call it anything, "Sign in with Google" over

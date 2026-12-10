@@ -11501,6 +11501,11 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // ⌘-click's goes (see open(_:foreground:)).
         let destination = tabDestination
         destination.prepare(tab)
+        // A foreground link may turn into a download after a redirect.
+        // Leave the opener on screen until WebKit has a page to show.
+        tab.foregroundAfterLoad = clicked && !behind && !beside && !popup
+            && destination === self && activeID == from
+            && ["http", "https"].contains(action.request.url?.scheme?.lowercased() ?? "")
         if behind || beside {
             if prefs.usesTabGroups, !tab.shy, !tab.bench { tab.groupID = opener.groupID }
             destination.tabs.insert(tab, at: destination.placeForLink(from: opener))
@@ -11521,8 +11526,6 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             if prefs.usesTabGroups, !tab.shy, !tab.bench { tab.groupID = opener.groupID }
             tabs.insert(tab, at: placeForLink(from: opener))
             noteLink(tab, from: opener)
-            activeID = tab.id
-            editing = false
         } else {
             // From a grouped tab it joins the group, as a link opened behind
             // does: Settings says a link from a group stays in it, and it
@@ -11538,6 +11541,8 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             }
             destination.tabs.insert(tab, at: destination.placeForFront())
             if clicked, let run = destination.linkRun { destination.runBeforeScript = (tab.id, run) }
+        }
+        if !behind && !beside && !tab.foregroundAfterLoad {
             destination.activeID = tab.id
             destination.editing = false
         }
@@ -11556,6 +11561,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         let opener = view.flatMap { popupTab(for: $0) }
         if let made = opener?.popupGesture.claim(),
            let tab = Browsers.all.lazy.flatMap(\.tabs).first(where: { $0.id == made }) {
+            if !foreground { tab.foregroundAfterLoad = false }
             let run = runBeforeScript?.tab == made ? runBeforeScript?.run : nil
             runBeforeScript = nil
             if !foreground, activeID == tab.id, let source, tabs.contains(where: { $0.id == source.id }) {
@@ -11744,6 +11750,15 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             select(home)
         }
         close(tab)
+    }
+
+    /// If this link was meant to open in front, show its page or question
+    /// once it is ready, provided the opener is still on screen.
+    func showAfterLoad(_ webView: WKWebView) {
+        guard let tab = tab(for: webView), tab.foregroundAfterLoad else { return }
+        tab.foregroundAfterLoad = false
+        guard tab.opener == activeID else { return }
+        select(tab)
     }
 
     /// Every download this window has going, heard from until it ends — and
@@ -12306,6 +12321,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             return
         }
         tab.didCommit()
+        showAfterLoad(webView)
         // A page arriving while the sign-in bar is up: the sign-in page itself,
         // or the first page after it. One look, a moment later (CaptivePortal).
         CaptivePortal.shared.learn(from: webView.url, in: tab.id)
@@ -12463,6 +12479,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // takes it over and ends the load with "plug-in handled load" (204),
         // as in Safari, while the video plays. Answered as a failure, it
         // covered the playing video with "The page didn't load".
+        showAfterLoad(webView)
         guard !(nsError.domain == "WebKitErrorDomain" && code == 204) else { return }
         // A load that died the way a sign-in network's do (held, dropped, or
         // answered with a certificate that isn't the site's): worth one look
