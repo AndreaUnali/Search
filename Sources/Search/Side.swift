@@ -471,10 +471,6 @@ struct SideBar: View {
                 if !stripUp {
                     HStack(spacing: 0) {
                         foot
-                            // Opened from the icons, the foot keeps their
-                            // column: its doors come and go without moving
-                            // across (idea 1604).
-                            .frame(width: titled ? Metrics.iconColumn : nil)
                             // As far as the rows' end moves (10 to footBox), so the
                             // two go up together, the doors just under the edge.
                             .modifier(Rise(y: doorsFoot ? 0 : SideBar.footBox - 10))
@@ -486,7 +482,6 @@ struct SideBar: View {
                             .transaction(value: doorsFoot) { $0.animation = nil }
                             .allowsHitTesting(doorsFoot)
                             .accessibilityHidden(!doorsFoot)
-                        if titled { Spacer(minLength: 0) }
                     }
                 }
             }
@@ -2371,10 +2366,13 @@ struct SideBar: View {
 
     /// One small door at the bottom: the settings.
     private var foot: some View {
-        SideFoot(browser: browser, prefs: prefs, gauge: browser.gauge, vertical: icons, live: doorsFoot, width: width)
-            // One above the other, as tall as it is drawn: the pinned
-            // extensions among them aren't counted (stackedDoors).
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if icons { stackedFoot = $0 } }
+        SideFoot(browser: browser, prefs: prefs, gauge: browser.gauge, vertical: prefs.iconColumn,
+                 live: doorsFoot, width: width)
+            // Keep the compact foot's inset while its controls sit side by
+            // side in the expanded panel, so the tab rows don't move.
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                if prefs.iconColumn { stackedFoot = $0 }
+            }
     }
 
 }
