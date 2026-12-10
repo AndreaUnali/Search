@@ -121,11 +121,9 @@ struct SideBar: View {
     private static let pinGap: CGFloat = 4
 
     private var onRight: Bool { prefs.sidePosition == .right }
-    /// Icons only (SideIcons.swift): tiles for rows, a fixed width, the
-    /// lights and the three doors stacked at the top. Opened over the page
-    /// from icons (Preferences.iconsOpened) it is laid out the same way, the
-    /// titles in the room beside the tiles: nothing down the column moves as
-    /// they come or go (idea 1604).
+    /// Compact tiles are also used while the titles open over the page.
+    /// The titles and wider control rows fit around the existing tiles,
+    /// which keep their positions as the column opens (idea 1604).
     private var icons: Bool { prefs.iconColumn || titled }
     /// The titles beside the icons, while they are opened over the page.
     private var titled: Bool { prefs.iconsOpened }
@@ -167,11 +165,11 @@ struct SideBar: View {
         SideBar.lights(width, lightsAway: browser.lightsAway, fold: fold, prefs: prefs)
     }
     /// The fold door, where it fits (SideBar.folds).
-    private var fold: Bool { SideBar.folds(prefs, width: width, lightsAway: browser.lightsAway) }
+    private var fold: Bool { !titled && SideBar.folds(prefs, width: width, lightsAway: browser.lightsAway) }
 
     /// Back, forward and reload in a row of their own under the lights: the
     /// column too narrow for them beside the lights (SideBar.helmBelow).
-    private var helmBelow: Bool { !icons && SideBar.helmBelow(width, lightsAway: browser.lightsAway, prefs: prefs) }
+    private var helmBelow: Bool { !prefs.iconColumn && SideBar.helmBelow(width, lightsAway: browser.lightsAway, prefs: prefs) }
     /// What of the lights' row back, forward and reload take: nothing, gone
     /// down to their own row.
     private var rowHelm: CGFloat { helmBelow ? 0 : Metrics.helm(prefs) }
@@ -192,7 +190,7 @@ struct SideBar: View {
     /// it pushes them under the helm, and only go once they are under it
     /// all; let go, they stay only if they fit (settleDoors).
     @State private var drawnUp: Bool?
-    private var doorsTop: Bool { drawnUp ?? doorsUp }
+    private var doorsTop: Bool { !titled && (drawnUp ?? doorsUp) }
     private var doorsFoot: Bool { !doorsTop }
     /// Room past what the doors need before, with the edge held, they come
     /// back up: on the line itself, they went up and down with the pointer.
@@ -311,7 +309,7 @@ struct SideBar: View {
             // clicks. The lights are the title bar's own and answer first.
             // In full screen, with Settings asking, the buttons themselves
             // are Search's, laid over the band (FullScreenLights, idea 1679).
-            if icons {
+            if prefs.iconColumn {
                 DragStrip(menu: columnMenu)
                     .frame(height: lightsBand)
                     .overlay { if browser.ownLightsShown { FullScreenLights(vertical: true) } }
@@ -335,18 +333,28 @@ struct SideBar: View {
                 // sitting right of them — the same three doors as the top
                 // bar, moved beside the lights since there's no far end of a
                 // row to put them at in this mode.
-                if icons {
+                if titled {
+                    // Match the fixed sidebar's navigation row without
+                    // moving the tabs out from under the pointer.
+                    Color.clear.frame(height: top)
+                        .overlay(alignment: .topLeading) {
+                            if !prefs.toolbar {
+                                Helm(browser: browser)
+                                    .frame(height: helmBelow ? SideBar.helmRow : Metrics.strip,
+                                           alignment: helmBelow ? .top : .center)
+                                    .padding(.leading, helmBelow ? 0 : lights)
+                                    .padding(.top, helmBelow ? Metrics.strip : 0)
+                            }
+                        }
+                } else if icons {
                     // The lights stacked in their band (Lights, vertical),
                     // the three doors one above the other under them.
                     Color.clear.frame(height: lightsBand)
                     if stripUp {
                         foot
                     } else if !strip, !prefs.toolbar {
-                        // Opened over the page from the icons, the doors keep
-                        // their column: they move neither across nor down as
-                        // the titles come (idea 1604).
                         Helm(browser: browser, vertical: true)
-                            .frame(maxWidth: titled ? Metrics.iconColumn - 20 : .infinity)
+                            .frame(maxWidth: .infinity)
                             .padding(.bottom, 8)
                     }
                 } else {
