@@ -11711,7 +11711,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     ) {
         if tab(for: webView)?.agent == true { return refuseAgentDownload(download) }
         keep(download, from: webView)
-        dropEmpty(webView)
+        dropEmpty(webView, attachment: navigationResponse.isForMainFrame ? navigationResponse.response.url : nil)
     }
 
     /// A coding agent downloads nothing: what its page sends is dropped
@@ -11738,18 +11738,38 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     /// you are back on that page. A tab you opened yourself stays, as a new
     /// tab, and so does a window's only tab: closing it would close the
     /// window.
-    private func dropEmpty(_ webView: WKWebView) {
-        // Judged by WebKit's own list too: a tab with any page behind it,
-        // however its address was kept, is never one opened for a file.
-        guard let tab = tab(for: webView), tab.committed == nil, tab.pin == nil,
-              webView.backForwardList.currentItem == nil else { return }
+    private func dropEmpty(_ webView: WKWebView, attachment: URL? = nil) {
+        guard let tab = tab(for: webView), tab.pin == nil else { return }
+        let home = tab.opener.flatMap { opener in tabs.first { $0.id == opener } }
+        let empty = tab.committed == nil && webView.backForwardList.currentItem == nil
+        guard empty || Self.isPolitoAttachment(source: home?.committed, signIn: tab.committed, attachment: attachment)
+        else { return }
         // Without its address, it is not offered back by ⇧⌘T either.
         tab.forget()
-        guard let opener = tab.opener, tabs.count > 1 else { return }
-        if tab.id == activeID, let home = tabs.first(where: { $0.id == opener }) {
-            select(home)
-        }
+        guard tab.opener != nil, tabs.count > 1 else { return }
+        if tab.id == activeID, let home { select(home) }
         close(tab)
+    }
+
+    /// The Politecnico course portal opens a tab for the file. Its SAML
+    /// receipt is a real document followed by the file, so an empty-history
+    /// check alone leaves the receipt in front of the course. Keep the
+    /// exception to this handoff so an ordinary page that downloads a file
+    /// never closes itself.
+    nonisolated static func isPolitoAttachment(source: URL?, signIn: URL?, attachment: URL?) -> Bool {
+        isPolitoSignIn(source: source, signIn: signIn)
+            && attachment?.scheme == "https" && attachment?.host == "file.didattica.polito.it"
+    }
+
+    private nonisolated static func isPolitoSignIn(source: URL?, signIn: URL?) -> Bool {
+        source?.scheme == "https" && source?.host == "didattica.polito.it"
+            && signIn?.scheme == "https" && signIn?.host == "idp.polito.it"
+    }
+
+    private func waitsForPolitoReceipt(_ tab: Tab) -> Bool {
+        guard tab.foregroundAfterLoad, let opener = tab.opener,
+              let source = tabs.first(where: { $0.id == opener }) else { return false }
+        return Self.isPolitoSignIn(source: source.committed, signIn: tab.committed)
     }
 
     /// If this link was meant to open in front, show its page or question
@@ -12321,7 +12341,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             return
         }
         tab.didCommit()
-        showAfterLoad(webView)
+        if !waitsForPolitoReceipt(tab) { showAfterLoad(webView) }
         // A page arriving while the sign-in bar is up: the sign-in page itself,
         // or the first page after it. One look, a moment later (CaptivePortal).
         CaptivePortal.shared.learn(from: webView.url, in: tab.id)
@@ -12418,6 +12438,18 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         (webView as? PageView)?.showFirstFrame()
         SessionCookies.pageFinished(in: webView.configuration.websiteDataStore)
         guard let tab = anyTab(for: webView), let url = tab.address else { return }
+        if waitsForPolitoReceipt(tab) {
+            // The receipt forwards itself to the file. A sign-in page that
+            // needs input still opens in front, after its form has loaded.
+            let generation = tab.documentGeneration
+            webView.evaluateInSearch("""
+                !!document.querySelector('input[type="hidden"][name="SAMLResponse"]') ||
+                (document.body?.textContent ?? '').includes('Autenticazione completata')
+                """) { [weak self, weak tab, weak webView] receipt in
+                guard let webView, tab?.documentGeneration == generation, receipt as? Bool != true else { return }
+                self?.showAfterLoad(webView)
+            }
+        }
         tab.readPullRequestStatus(enabled: prefs.showsPullRequestStatus)
         if ownBoxWatch?.tab == tab.id { watchOwnBox(tab) }
         let typed = typedTo.removeValue(forKey: tab.id)
